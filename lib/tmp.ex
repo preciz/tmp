@@ -240,6 +240,7 @@ defmodule Tmp do
         Process.exit(pid, :kill)
         receive do: ({:DOWN, ^mon_ref, :process, ^pid, _} -> :ok)
         drain_exit(pid)
+        drain_result(ref)
         exit({:timeout, {__MODULE__, :dir, [timeout]}})
     end
   end
@@ -253,6 +254,14 @@ defmodule Tmp do
   defp drain_exit(pid) do
     receive do
       {:EXIT, ^pid, _} -> :ok
+    after
+      0 -> :ok
+    end
+  end
+
+  defp drain_result(ref) do
+    receive do
+      {^ref, _} -> :ok
     after
       0 -> :ok
     end

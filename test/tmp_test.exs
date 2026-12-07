@@ -405,6 +405,32 @@ defmodule TmpTest do
     refute_receive {:EXIT, _, _}, 50
   end
 
+  test "timeout boundary race leaves no stray messages in caller mailbox" do
+    Process.flag(:trap_exit, true)
+
+    for i <- 1..200 do
+      sleep_ms = rem(i, 3)
+      timeout_ms = rem(i, 2)
+
+      try do
+        TestTmp.dir(
+          fn dir ->
+            File.write!(Path.join(dir, "f"), "v")
+            if sleep_ms > 0, do: Process.sleep(sleep_ms)
+            :done
+          end,
+          timeout: timeout_ms,
+          prefix: "test_timeout_race"
+        )
+      catch
+        :exit, {:timeout, {Tmp, :dir, [^timeout_ms]}} -> :ok
+      end
+    end
+
+    Process.sleep(50)
+    assert Process.info(self(), :messages) == {:messages, []}
+  end
+
   test "uses base_dir option when provided" do
     custom_base_dir = Path.join(System.tmp_dir!(), "custom_base_dir")
     File.mkdir_p!(custom_base_dir)
