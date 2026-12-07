@@ -210,19 +210,20 @@ defmodule Tmp do
     parent = self()
     ref = make_ref()
 
-    pid =
-      spawn_link(fn ->
-        result =
-          try do
-            {:ok, function.(path)}
-          catch
-            kind, reason -> {:caught, kind, reason, __STACKTRACE__}
-          end
+    {pid, mon_ref} =
+      :erlang.spawn_opt(
+        fn ->
+          result =
+            try do
+              {:ok, function.(path)}
+            catch
+              kind, reason -> {:caught, kind, reason, __STACKTRACE__}
+            end
 
-        send(parent, {ref, result})
-      end)
-
-    mon_ref = Process.monitor(pid)
+          send(parent, {ref, result})
+        end,
+        [:link, :monitor]
+      )
 
     receive do
       {^ref, {:ok, value}} ->

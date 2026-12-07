@@ -405,6 +405,34 @@ defmodule TmpTest do
     refute_receive {:EXIT, _, _}, 50
   end
 
+  test "timeout option propagates exact exit reason under concurrent immediate child kills" do
+    results =
+      1..100
+      |> Task.async_stream(
+        fn _ ->
+          Process.flag(:trap_exit, true)
+
+          reason =
+            catch_exit(
+              TestTmp.dir(
+                fn _ ->
+                  Process.exit(self(), :kill)
+                  Process.sleep(:infinity)
+                end,
+                timeout: 1_000,
+                prefix: "test_concurrent_kill"
+              )
+            )
+
+          {reason, Process.info(self(), :messages)}
+        end,
+        max_concurrency: 20
+      )
+      |> Enum.to_list()
+
+    assert Enum.all?(results, &match?({:ok, {:killed, {:messages, []}}}, &1))
+  end
+
   test "timeout boundary race leaves no stray messages in caller mailbox" do
     Process.flag(:trap_exit, true)
 
