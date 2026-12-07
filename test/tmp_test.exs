@@ -245,6 +245,58 @@ defmodule TmpTest do
     assert Process.whereis(Module.concat(TestTmp, Monitor)) == monitor_pid
   end
 
+  test "retries removal in background when initial rm_rf fails" do
+    {dir, locked_dir} =
+      TestTmp.dir(
+        fn dir ->
+          locked_dir = Path.join(dir, "locked")
+          File.mkdir_p!(locked_dir)
+          File.write!(Path.join(locked_dir, "file"), "x")
+          File.chmod!(locked_dir, 0o500)
+          {dir, locked_dir}
+        end,
+        prefix: "test_retry_rm_rf",
+        cleanup_timeout: 5_000
+      )
+
+    try do
+      assert File.exists?(dir)
+      Process.sleep(30)
+      assert File.exists?(dir)
+
+      File.chmod!(locked_dir, 0o700)
+
+      assert wait_until(fn -> not File.exists?(dir) end)
+      assert wait_until(fn -> :ets.tab2list(Module.concat(TestTmp, Monitor)) == [] end)
+    after
+      if File.exists?(locked_dir), do: File.chmod(locked_dir, 0o700)
+      File.rm_rf(dir)
+    end
+  end
+
+  test "stops retrying and unregisters when cleanup_timeout expires" do
+    {dir, locked_dir} =
+      TestTmp.dir(
+        fn dir ->
+          locked_dir = Path.join(dir, "locked")
+          File.mkdir_p!(locked_dir)
+          File.write!(Path.join(locked_dir, "file"), "x")
+          File.chmod!(locked_dir, 0o500)
+          {dir, locked_dir}
+        end,
+        prefix: "test_cleanup_timeout",
+        cleanup_timeout: 20
+      )
+
+    try do
+      assert wait_until(fn -> :ets.tab2list(Module.concat(TestTmp, Monitor)) == [] end)
+      assert File.exists?(dir)
+    after
+      File.chmod(locked_dir, 0o700)
+      File.rm_rf(dir)
+    end
+  end
+
   test "two Tmp Supervisors can be started and used independently" do
     defmodule TestTmp1 do
       use Tmp
@@ -328,6 +380,29 @@ defmodule TmpTest do
     assert_raise ArgumentError, "bad arg", fn ->
       TestTmp.dir(fn _ -> raise ArgumentError, "bad arg" end, timeout: 1_000)
     end
+  end
+
+  test "timeout option propagates exit and removes directory when child is brutally killed" do
+    Process.flag(:trap_exit, true)
+    parent = self()
+
+    reason =
+      catch_exit(
+        TestTmp.dir(
+          fn dir ->
+            send(parent, {:dir, dir})
+            Process.exit(self(), :kill)
+            Process.sleep(:infinity)
+          end,
+          timeout: 1_000,
+          prefix: "test_timeout_kill"
+        )
+      )
+
+    assert reason == :killed
+    assert_receive {:dir, dir}
+    refute File.exists?(dir)
+    refute_receive {:EXIT, _, _}, 50
   end
 
   test "uses base_dir option when provided" do
