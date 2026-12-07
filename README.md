@@ -17,7 +17,7 @@ Add `tmp` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:tmp, "~> 0.3.1"}
+    {:tmp, "~> 0.4.0"}
   ]
 end
 ```
