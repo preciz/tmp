@@ -44,6 +44,7 @@ defmodule Tmp do
   """
 
   @default_cleanup_timeout 60_000
+  @max_timeout 4_294_967_295
   @initial_retry_delay_ms 10
   @max_retry_delay_ms 250
 
@@ -158,11 +159,12 @@ defmodule Tmp do
   defp run_dir(table, function, options) do
     if table, do: Tmp.Monitor.ensure_running!(table)
 
-    base_dir = Keyword.get(options, :base_dir) || System.tmp_dir!()
+    base_dir = (Keyword.get(options, :base_dir) || System.tmp_dir!()) |> Path.expand()
     prefix = Keyword.get(options, :prefix)
     timeout = Keyword.get(options, :timeout, :infinity)
     cleanup_timeout = Keyword.get(options, :cleanup_timeout, @default_cleanup_timeout)
 
+    validate_prefix!(prefix)
     validate_timeout!(timeout)
     validate_cleanup_timeout!(cleanup_timeout)
 
@@ -326,8 +328,23 @@ defmodule Tmp do
     end
   end
 
+  defp validate_prefix!(nil), do: :ok
+
+  defp validate_prefix!(prefix) when is_binary(prefix) do
+    if String.contains?(prefix, ["/", "\\", <<0>>]) do
+      raise ArgumentError,
+            "invalid :prefix option (must not contain path separators or null bytes): #{inspect(prefix)}"
+    end
+
+    :ok
+  end
+
+  defp validate_prefix!(other) do
+    raise ArgumentError, "invalid :prefix option: #{inspect(other)}"
+  end
+
   defp validate_timeout!(:infinity), do: :ok
-  defp validate_timeout!(ms) when is_integer(ms) and ms >= 0, do: :ok
+  defp validate_timeout!(ms) when is_integer(ms) and ms >= 0 and ms <= @max_timeout, do: :ok
 
   defp validate_timeout!(other) do
     raise ArgumentError, "invalid :timeout option: #{inspect(other)}"

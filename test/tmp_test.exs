@@ -449,6 +449,34 @@ defmodule TmpTest do
     refute File.exists?(dir)
   end
 
+  test "expands relative base_dir to an absolute path" do
+    uid = :crypto.strong_rand_bytes(8) |> Base.encode16(case: :lower)
+    abs_base = Path.join(System.tmp_dir!(), "tmp_rel_base_#{uid}")
+    File.mkdir_p!(abs_base)
+
+    ups = File.cwd!() |> Path.split() |> tl() |> Enum.map(fn _ -> ".." end)
+    rel_base = Path.join(ups ++ [Path.relative_to(abs_base, "/")])
+    assert Path.type(rel_base) == :relative
+
+    try do
+      dir =
+        TestTmp.dir(
+          fn tmp_dir_path ->
+            assert Path.type(tmp_dir_path) == :absolute
+            assert Path.dirname(tmp_dir_path) == abs_base
+            assert File.exists?(tmp_dir_path)
+            tmp_dir_path
+          end,
+          base_dir: rel_base,
+          prefix: "test_rel_base"
+        )
+
+      refute File.exists?(dir)
+    after
+      File.rm_rf(abs_base)
+    end
+  end
+
   test "uses base_dir from use Tmp when set" do
     defmodule CustomBaseDirTmp do
       use Tmp, base_dir: Path.join(System.tmp_dir!(), "custom_base_dir_module")
@@ -493,9 +521,21 @@ defmodule TmpTest do
     end
   end
 
-  test "validates timeout and cleanup_timeout options" do
+  test "validates prefix, timeout, and cleanup_timeout options" do
+    for bad_prefix <- ["foo/bar", "../escape", "foo\\bar", "foo\0bar", :atom] do
+      assert_raise ArgumentError, ~r/invalid :prefix/, fn ->
+        Tmp.dir(fn _ -> :ok end, prefix: bad_prefix)
+      end
+    end
+
+    assert :ok == Tmp.dir(fn _ -> :ok end, timeout: 4_294_967_295)
+
     assert_raise ArgumentError, ~r/invalid :timeout/, fn ->
       Tmp.dir(fn _ -> :ok end, timeout: -1)
+    end
+
+    assert_raise ArgumentError, ~r/invalid :timeout/, fn ->
+      Tmp.dir(fn _ -> :ok end, timeout: 4_294_967_296)
     end
 
     assert_raise ArgumentError, ~r/invalid :cleanup_timeout/, fn ->
