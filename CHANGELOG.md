@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.1
+
+* Drain late `{ref, result}` messages on `:timeout` boundary races to prevent stray mailbox messages in callers.
+* Use atomic `:erlang.spawn_opt/2` (`[:link, :monitor]`) for finite `:timeout` execution so immediate child exits always propagate their exact exit reason rather than `:noproc`.
+* Handle `Tmp.Monitor` restart races during ETS registration so `Tmp.dir` never continues without an active watcher and ETS entry.
+* Expand `:base_dir` via `Path.expand/1` so cleanup is unaffected by `File.cd!/1`.
+* Validate `:prefix` (reject path separators, null bytes, and non-binaries) and enforce Erlang's maximum `:timeout` value (`4_294_967_295` ms).
+* Enforce 90% minimum test coverage in Mix and CI, and expand tests for background retries and timeout edge cases.
+
 ## v0.4.0
 
 * Re-architect `Tmp` to remove the singleton `Tmp.Monitor` mailbox bottleneck and `Tmp.Worker` GenServer.
