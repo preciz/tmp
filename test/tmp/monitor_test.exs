@@ -14,34 +14,26 @@ defmodule Tmp.MonitorTest do
     :ok
   end
 
-  test "Deletes all monitored dirs with terminate/2 on crash" do
+  test "deletes all tracked dirs in terminate/2 when monitor stops" do
     pid = self()
 
-    spawn(fn ->
-      TestTmp.dir(
-        fn dir ->
-          send(pid, {:tmp_dir, dir})
-          Process.sleep(:infinity)
-        end,
-        prefix: "test_monitor_crash"
-      )
-    end)
+    worker =
+      spawn(fn ->
+        TestTmp.dir(
+          fn dir ->
+            send(pid, {:tmp_dir, dir})
+            Process.sleep(:infinity)
+          end,
+          prefix: "test_monitor_terminate"
+        )
+      end)
 
-    dir =
-      receive do
-        {:tmp_dir, dir} -> dir
-      end
-
+    assert_receive {:tmp_dir, dir}
     assert File.exists?(dir)
 
-    # let Tmp.Monitor state update
-    Process.sleep(100)
-
-    TestTmp.terminate_monitor()
-
-    # let Tmp.Monitor.terminate/2 finish
-    Process.sleep(100)
+    :ok = TestTmp.terminate_monitor()
 
     refute File.exists?(dir)
+    Process.exit(worker, :kill)
   end
 end

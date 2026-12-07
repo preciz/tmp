@@ -8,7 +8,7 @@ defmodule Tmp.MixProject do
     [
       app: :tmp,
       version: @version,
-      elixir: "~> 1.7",
+      elixir: "~> 1.14",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
 

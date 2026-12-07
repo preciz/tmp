@@ -1,60 +1,72 @@
 defmodule Tmp.Monitor do
   @moduledoc """
-  Monitors `Tmp.Worker` processes and removes their associated temporary directories when the processes exit.
-  It is typically started as part of the Tmp supervision tree and should not be used directly.
+  Tracks active temporary directories in a lock-free ETS table so they are
+  removed when the supervisor terminates.
 
-  This module is responsible for:
-  - Keeping track of temporary directories created by `Tmp.Worker` processes
-  - Monitoring these processes for termination
-  - Automatically removing the associated temporary directories when the monitored processes exit
-  - Cleaning up all monitored directories when the monitor itself terminates
-
-  The `Tmp.Worker` will automatically register directories with this monitor.
+  Started automatically by modules that `use Tmp`. Direct use is not needed.
   """
+
   use GenServer
 
-  def monitor(monitor, dir, pid \\ self()) when is_binary(dir) and is_pid(pid) do
-    GenServer.call(monitor, {:monitor, {dir, pid}})
-  end
-
+  @doc false
+  @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(options) do
     name = Keyword.fetch!(options, :name)
-    GenServer.start_link(__MODULE__, [], name: name)
+    GenServer.start_link(__MODULE__, name, name: name)
   end
 
-  @impl GenServer
-  def init([]) do
-    Process.flag(:trap_exit, true)
-    {:ok, %{}}
-  end
-
-  @impl GenServer
-  def handle_call({:monitor, {dir, pid}}, _from, state) do
-    monitor_ref = Process.monitor(pid)
-    {:reply, :ok, Map.put(state, pid, {monitor_ref, dir})}
-  end
-
-  @impl GenServer
-  def handle_info({:DOWN, _ref, :process, pid, _reason}, state) do
-    {val, new_state} = Map.pop(state, pid)
-
-    with {_monitor_ref, dir} <- val do
-      File.rm_rf!(dir)
+  @doc false
+  @spec ensure_running!(atom()) :: :ok
+  def ensure_running!(table) when is_atom(table) do
+    if :ets.whereis(table) == :undefined do
+      raise ArgumentError,
+            "Tmp monitor #{inspect(table)} is not running. " <>
+              "Add its Tmp module to your supervision tree or call Tmp.dir/1,2 directly."
     end
 
-    {:noreply, new_state}
+    :ok
+  end
+
+  @doc false
+  @spec register(atom(), reference(), Path.t()) :: :ok
+  def register(table, ref, path) when is_atom(table) do
+    :ets.insert(table, {ref, path})
+    :ok
+  end
+
+  @doc false
+  @spec unregister(atom() | nil, reference()) :: :ok
+  def unregister(nil, _ref), do: :ok
+
+  def unregister(table, ref) when is_atom(table) do
+    :ets.delete(table, ref)
+    :ok
+  rescue
+    ArgumentError -> :ok
   end
 
   @impl GenServer
-  def handle_info(_, state) do
-    {:noreply, state}
+  def init(name) do
+    Process.flag(:trap_exit, true)
+
+    table =
+      :ets.new(name, [
+        :named_table,
+        :public,
+        :set,
+        write_concurrency: true,
+        decentralized_counters: true
+      ])
+
+    {:ok, table}
   end
 
   @impl GenServer
-  def terminate(_reason, state) do
-    state
-    |> Enum.each(fn {_pid, {_monitor_ref, dir}} ->
-      File.rm_rf(dir)
-    end)
+  def terminate(_reason, table) do
+    table
+    |> :ets.tab2list()
+    |> Enum.each(fn {_ref, dir} -> File.rm_rf(dir) end)
+
+    :ok
   end
 end
