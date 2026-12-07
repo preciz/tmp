@@ -177,9 +177,9 @@ defmodule Tmp do
       try do
         Tmp.Monitor.register(table, ref, path)
       rescue
-        ArgumentError ->
+        e in ArgumentError ->
           send(watcher, {ref, :done})
-          Tmp.Monitor.ensure_running!(table)
+          reraise e, __STACKTRACE__
       end
     end
 

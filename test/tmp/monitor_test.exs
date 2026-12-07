@@ -36,4 +36,10 @@ defmodule Tmp.MonitorTest do
     refute File.exists?(dir)
     Process.exit(worker, :kill)
   end
+
+  test "register/3 raises ArgumentError when monitor is not running" do
+    assert_raise ArgumentError, ~r/is not running/, fn ->
+      Tmp.Monitor.register(Tmp.MonitorTest.NonExistentMonitor, make_ref(), "/tmp/nonexistent")
+    end
+  end
 end

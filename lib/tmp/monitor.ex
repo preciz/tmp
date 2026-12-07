@@ -19,9 +19,7 @@ defmodule Tmp.Monitor do
   @spec ensure_running!(atom()) :: :ok
   def ensure_running!(table) when is_atom(table) do
     if :ets.whereis(table) == :undefined do
-      raise ArgumentError,
-            "Tmp monitor #{inspect(table)} is not running. " <>
-              "Add its Tmp module to your supervision tree or call Tmp.dir/1,2 directly."
+      raise not_running_error(table)
     end
 
     :ok
@@ -32,6 +30,23 @@ defmodule Tmp.Monitor do
   def register(table, ref, path) when is_atom(table) do
     :ets.insert(table, {ref, path})
     :ok
+  rescue
+    ArgumentError ->
+      try do
+        :ets.insert(table, {ref, path})
+        :ok
+      rescue
+        ArgumentError ->
+          raise not_running_error(table)
+      end
+  end
+
+  defp not_running_error(table) do
+    %ArgumentError{
+      message:
+        "Tmp monitor #{inspect(table)} is not running. " <>
+          "Add its Tmp module to your supervision tree or call Tmp.dir/1,2 directly."
+    }
   end
 
   @doc false
